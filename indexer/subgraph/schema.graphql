@@ -1,0 +1,23 @@
+type Deposit @entity(immutable: true) {
+  id: ID!
+  escrow: String!
+  commitment: String!
+  recipient: String!
+  amountWei: String!
+  blockNumber: BigInt!
+  logIndex: BigInt!
+  txHash: String!
+  timestamp: BigInt!
+}
+
+type Finalization @entity(immutable: true) {
+  id: ID!
+  escrow: String!
+  nullifierHash: String!
+  recipient: String!
+  amountWei: String!
+  blockNumber: BigInt!
+  logIndex: BigInt!
+  txHash: String!
+  timestamp: BigInt!
+}

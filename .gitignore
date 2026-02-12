@@ -1,0 +1,26 @@
+.worktrees/
+docs/escrow.md
+
+# dependencies / local runtime
+**/node_modules/
+**/.next/
+
+# secrets
+**/.env
+**/.env.local
+**/.env.*
+
+# foundry generated artifacts
+contracts/cache/
+contracts/out/
+
+# circom intermediate build artifacts (keep web public proving assets)
+circuits/escrow/circom/build/
+
+# local-only docs
+/docs/
+/circuits/**/*.md
+
+# local ignore
+docs/
+circuits/**/*.md

@@ -1,0 +1,27 @@
+specVersion: 0.0.8
+schema:
+  file: ./schema.graphql
+dataSources:
+  - kind: ethereum
+    name: ZKEscrowRelease
+    network: __NETWORK__
+    source:
+      address: '__ESCROW_ADDRESS__'
+      abi: ZKEscrowRelease
+      startBlock: __START_BLOCK__
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.7
+      language: wasm/assemblyscript
+      entities:
+        - Deposit
+        - Finalization
+      abis:
+        - name: ZKEscrowRelease
+          file: ./abis/ZKEscrowRelease.json
+      eventHandlers:
+        - event: Deposited(indexed bytes32,indexed address,uint256)
+          handler: handleDeposited
+        - event: Finalized(indexed bytes32,indexed address,uint256)
+          handler: handleFinalized
+      file: ./src/mapping.ts

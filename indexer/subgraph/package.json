@@ -1,0 +1,17 @@
+{
+  "name": "escrow-subgraph",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "render": "node ./scripts/render-subgraph.mjs",
+    "codegen": "graph codegen subgraph.yaml",
+    "build": "graph build subgraph.yaml",
+    "auth": "graph auth $GRAPH_DEPLOY_KEY",
+    "deploy": "graph deploy $SUBGRAPH_SLUG subgraph.yaml --node https://api.studio.thegraph.com/deploy/ --deploy-key $GRAPH_DEPLOY_KEY",
+    "prepare": "npm run render"
+  },
+  "devDependencies": {
+    "@graphprotocol/graph-cli": "^0.89.0",
+    "@graphprotocol/graph-ts": "^0.38.0"
+  }
+}
