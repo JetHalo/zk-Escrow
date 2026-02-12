@@ -8,7 +8,7 @@ import {
   useWriteContract,
   usePublicClient,
 } from 'wagmi';
-import { concat, isAddress, keccak256, parseEther, stringToBytes } from 'viem';
+import { isAddress, parseEther } from 'viem';
 import type { ProofStatus } from '../zk/escrow/schemas';
 import ProofStatusPanel, { ConsumptionStage } from '../components/ProofStatus';
 import {
@@ -56,10 +56,6 @@ const EscrowPage = () => {
     | `0x${string}`
     | undefined;
   const domainId = BigInt(process.env.NEXT_PUBLIC_DOMAIN ?? '1');
-  const expectedAggregationDomainId = process.env
-    .NEXT_PUBLIC_KURIER_ZKVERIFY_DOMAIN_ID
-    ? BigInt(process.env.NEXT_PUBLIC_KURIER_ZKVERIFY_DOMAIN_ID)
-    : null;
   const appId = BigInt(process.env.NEXT_PUBLIC_APP_ID ?? '1');
 
   const escrowAbi = [
@@ -77,12 +73,9 @@ const EscrowPage = () => {
       type: 'function',
       name: 'finalize',
       inputs: [
-        { name: 'domainId', type: 'uint256' },
-        { name: 'aggregationId', type: 'uint256' },
-        { name: 'merklePath', type: 'bytes32[]' },
-        { name: 'leafCount', type: 'uint256' },
-        { name: 'index', type: 'uint256' },
-        { name: 'publicInputs', type: 'uint256[]' },
+        { name: 'publicInputs', type: 'uint256[7]' },
+        { name: 'deadline', type: 'uint256' },
+        { name: 'authorization', type: 'bytes' },
       ],
       outputs: [],
       stateMutability: 'nonpayable',
@@ -105,36 +98,6 @@ const EscrowPage = () => {
       type: 'function',
       name: 'isKnownRoot',
       inputs: [{ name: 'root', type: 'bytes32' }],
-      outputs: [{ name: '', type: 'bool' }],
-      stateMutability: 'view',
-    },
-    {
-      type: 'function',
-      name: 'vkHash',
-      inputs: [],
-      outputs: [{ name: '', type: 'bytes32' }],
-      stateMutability: 'view',
-    },
-    {
-      type: 'function',
-      name: 'zkVerify',
-      inputs: [],
-      outputs: [{ name: '', type: 'address' }],
-      stateMutability: 'view',
-    },
-  ] as const;
-  const zkVerifyAbi = [
-    {
-      type: 'function',
-      name: 'verifyProofAggregation',
-      inputs: [
-        { name: 'domainId', type: 'uint256' },
-        { name: 'aggregationId', type: 'uint256' },
-        { name: 'leaf', type: 'bytes32' },
-        { name: 'merklePath', type: 'bytes32[]' },
-        { name: 'leafCount', type: 'uint256' },
-        { name: 'index', type: 'uint256' },
-      ],
       outputs: [{ name: '', type: 'bool' }],
       stateMutability: 'view',
     },
@@ -251,11 +214,11 @@ const EscrowPage = () => {
           idle: '未提交',
           pending: '待验证',
           verified: '已验证',
-          aggregated: '已聚合',
+          finalized: '已完成',
         },
         consumption: {
           idle: '未就绪',
-          aggregated_ready: '可执行',
+          proof_ready: '可执行',
           action_submitting: '执行中',
           action_done: '已完成',
         },
@@ -324,11 +287,11 @@ const EscrowPage = () => {
           idle: 'Idle',
           pending: 'Pending',
           verified: 'Verified',
-          aggregated: 'Aggregated',
+          finalized: 'Finalized',
         },
         consumption: {
           idle: 'Not ready',
-          aggregated_ready: 'Ready',
+          proof_ready: 'Ready',
           action_submitting: 'Submitting',
           action_done: 'Done',
         },
@@ -367,41 +330,6 @@ const EscrowPage = () => {
 
   const toHex32 = (value: bigint) =>
     (`0x${value.toString(16).padStart(64, '0')}` as `0x${string}`);
-  const VERIFIER_VERSION_HASH =
-    '0xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855' as const;
-  const toLittleEndianBytes32 = (value: bigint) => {
-    const beHex = value.toString(16).padStart(64, '0');
-    const beBytes = Uint8Array.from(Buffer.from(beHex, 'hex'));
-    return Uint8Array.from([...beBytes].reverse());
-  };
-  const computeLocalStatement = (
-    publicInputs: bigint[],
-    vkHash: `0x${string}`,
-  ) => {
-    const pubs = new Uint8Array(publicInputs.length * 32);
-    for (let i = 0; i < publicInputs.length; i++) {
-      const le = toLittleEndianBytes32(publicInputs[i]);
-      pubs.set(le, i * 32);
-    }
-    const pubsHash = keccak256(pubs);
-    const ctxHash = keccak256(stringToBytes('groth16'));
-    return keccak256(concat([ctxHash, vkHash, VERIFIER_VERSION_HASH, pubsHash]));
-  };
-  const parsePositiveInt = (raw: string | undefined, fallback: number) => {
-    const value = Number(raw);
-    return Number.isFinite(value) && value > 0 ? Math.floor(value) : fallback;
-  };
-  const zkVerifyPrecheckAttempts = parsePositiveInt(
-    process.env.NEXT_PUBLIC_ZKVERIFY_PRECHECK_ATTEMPTS,
-    30,
-  );
-  const zkVerifyPrecheckIntervalMs = parsePositiveInt(
-    process.env.NEXT_PUBLIC_ZKVERIFY_PRECHECK_INTERVAL_MS,
-    3000,
-  );
-  const requireKurierFinalized =
-    (process.env.NEXT_PUBLIC_KURIER_REQUIRE_FINALIZED ?? 'false').toLowerCase() ===
-    'true';
   const FIELD_SIZE =
     BigInt('21888242871839275222246405745257275088548364400416034343698204186575808495617');
 
@@ -643,19 +571,9 @@ const EscrowPage = () => {
         }
         ensureRunActive();
         setProofStatus('pending');
-        let status = 'pending';
+        let status: ProofStatus = 'pending';
         let rawStatus = 'unknown';
         let attempts = 0;
-        let finalized = false;
-        let lastAggregationError: string | null = null;
-        let aggregationTuple: {
-          aggregationId: string;
-          domainId: string;
-          leafCount: string;
-          index: string;
-          merklePath: `0x${string}`[];
-          leaf?: `0x${string}`;
-        } | null = null;
         const { attempts: maxAttempts, intervalMs } = getKurierPollingConfig();
         while (attempts < maxAttempts) {
           await new Promise((r) => setTimeout(r, intervalMs));
@@ -671,153 +589,53 @@ const EscrowPage = () => {
           const nextStatus: ProofStatus =
             nextStatusRaw === 'pending' ||
             nextStatusRaw === 'verified' ||
-            nextStatusRaw === 'aggregated'
+            nextStatusRaw === 'finalized'
               ? (nextStatusRaw as ProofStatus)
               : 'pending';
           status = nextStatus;
           rawStatus = String(statusData.rawStatus ?? '').toLowerCase();
           setProofStatus(nextStatus);
           attempts += 1;
-          if (rawStatus.includes('final')) {
-            finalized = true;
-          }
-
-          // Pull aggregation tuple as soon as Kurier reaches aggregated/finalized-like status.
-          if (status === 'aggregated') {
-            const aggRes = await fetch('/api/proof-aggregation', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                proofId: submitData.proofId,
-              }),
-            });
-            const aggData = await aggRes.json();
-            if (aggRes.ok) {
-              aggregationTuple = {
-                aggregationId: String(aggData.aggregationId),
-                domainId: String(aggData.domainId),
-                leafCount: String(aggData.leafCount),
-                index: String(aggData.index),
-                merklePath: Array.isArray(aggData.merklePath)
-                  ? (aggData.merklePath as `0x${string}`[])
-                  : [],
-                leaf:
-                  typeof aggData.leaf === 'string'
-                    ? (aggData.leaf as `0x${string}`)
-                    : undefined,
-              };
-              lastAggregationError = null;
-            } else {
-              lastAggregationError =
-                aggData?.error || `proof-aggregation failed (${aggRes.status})`;
-            }
-          }
-
-          if (
-            status === 'aggregated' &&
-            aggregationTuple &&
-            (!requireKurierFinalized || finalized)
-          ) {
+          if (status === 'finalized') {
             break;
           }
         }
-        if (status !== 'aggregated') {
-          throw new Error(`Proof not aggregated yet (rawStatus=${rawStatus || 'unknown'})`);
-        }
-        if (requireKurierFinalized && !finalized) {
-          throw new Error(`Proof not finalized on Kurier yet (rawStatus=${rawStatus || 'unknown'})`);
-        }
-        if (!aggregationTuple) {
-          throw new Error(
-            lastAggregationError ||
-              'Aggregation tuple not ready from Kurier response',
-          );
+        if (status !== 'finalized') {
+          throw new Error(`Proof not finalized yet (rawStatus=${rawStatus || 'unknown'})`);
         }
 
-        setConsumptionStage('aggregated_ready');
+        setConsumptionStage('proof_ready');
         ensureRunActive();
-        const aggregationId = BigInt(aggregationTuple.aggregationId);
-        const domainIdFromAgg = BigInt(aggregationTuple.domainId);
-        const leafCount = BigInt(aggregationTuple.leafCount);
-        const index = BigInt(aggregationTuple.index);
-        const merklePath = aggregationTuple.merklePath;
-        if (!Array.isArray(merklePath)) {
-          throw new Error('Missing merklePath from Kurier');
-        }
-        if (
-          expectedAggregationDomainId !== null &&
-          domainIdFromAgg !== expectedAggregationDomainId
-        ) {
-          throw new Error(
-            `Aggregation domainId mismatch (agg=${domainIdFromAgg.toString()}, expected=${expectedAggregationDomainId.toString()})`,
-          );
-        }
-
         const publicInputs = bundle.publicInputs.map((v) => BigInt(v));
-        const aggLeaf = aggregationTuple.leaf;
-        if (!aggLeaf) {
-          throw new Error('Missing aggregation leaf from Kurier response');
+        if (publicInputs.length !== 7) {
+          throw new Error(`publicInputs length mismatch (expected=7, got=${publicInputs.length})`);
         }
-        if (publicClient) {
-          const onChainVkHash = await publicClient.readContract({
-            address: escrowAddress,
-            abi: escrowAbi,
-            functionName: 'vkHash',
-          });
-          const localStatement = computeLocalStatement(publicInputs, onChainVkHash);
-          if (localStatement.toLowerCase() !== aggLeaf.toLowerCase()) {
-            throw new Error(
-              `Proof/job mismatch (statement=${localStatement}, leaf=${aggLeaf}).`,
-            );
-          }
-          const zkVerifyAddr = await publicClient.readContract({
-            address: escrowAddress,
-            abi: escrowAbi,
-            functionName: 'zkVerify',
-          });
-          let zkvOk = false;
-          for (let attempt = 1; attempt <= zkVerifyPrecheckAttempts; attempt++) {
-            ensureRunActive();
-            zkvOk = await publicClient.readContract({
-              address: zkVerifyAddr,
-              abi: zkVerifyAbi,
-              functionName: 'verifyProofAggregation',
-              args: [domainIdFromAgg, aggregationId, localStatement, merklePath, leafCount, index],
-            });
-            if (zkvOk) break;
-            if (attempt < zkVerifyPrecheckAttempts) {
-              await new Promise((r) => setTimeout(r, zkVerifyPrecheckIntervalMs));
-            }
-          }
-          console.log('zkverify precheck snapshot', {
+        const publicInputsTuple = publicInputs as [
+          bigint,
+          bigint,
+          bigint,
+          bigint,
+          bigint,
+          bigint,
+          bigint,
+        ];
+        const authRes = await fetch('/api/authorize-finalize', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
             proofId: submitData.proofId,
-            zkVerifyAddr,
-            domainId: domainIdFromAgg.toString(),
-            aggregationId: aggregationId.toString(),
-            leafCount: leafCount.toString(),
-            index: index.toString(),
-            statement: localStatement,
-            leaf: aggLeaf,
-            merklePathLength: merklePath.length,
-            maxPrecheckAttempts: zkVerifyPrecheckAttempts,
-            precheckIntervalMs: zkVerifyPrecheckIntervalMs,
-            precheck: zkvOk,
-          });
-          if (!zkvOk) {
-            throw new Error(
-              `zkVerify precheck failed after ${zkVerifyPrecheckAttempts} attempts: proofId=${submitData.proofId}, domainId=${domainIdFromAgg.toString()}, aggregationId=${aggregationId.toString()}, statement=${localStatement}, leaf=${aggLeaf}`,
-            );
-          }
-          console.log('finalize payload snapshot', {
-            proofId: submitData.proofId,
-            domainId: domainIdFromAgg.toString(),
-            aggregationId: aggregationId.toString(),
-            leafCount: leafCount.toString(),
-            index: index.toString(),
-            merklePath,
-            statement: localStatement,
-            leaf: aggLeaf,
-          });
+            publicInputs: bundle.publicInputs,
+            userAddr: address,
+          }),
+        });
+        const authData = await authRes.json();
+        if (!authRes.ok) {
+          throw new Error(authData.error || 'authorize-finalize failed');
+        }
+        const signature = String(authData.signature || '');
+        const deadline = BigInt(authData.deadline);
+        if (!signature || signature === '0x') {
+          throw new Error('Missing finalize authorization signature');
         }
         if (publicClient) {
           try {
@@ -826,12 +644,9 @@ const EscrowPage = () => {
               abi: escrowAbi,
               functionName: 'finalize',
               args: [
-                domainIdFromAgg,
-                aggregationId,
-                merklePath,
-                leafCount,
-                index,
-                publicInputs,
+                publicInputsTuple,
+                deadline,
+                signature as `0x${string}`,
               ],
               account: address,
             });
@@ -848,7 +663,11 @@ const EscrowPage = () => {
           address: escrowAddress,
           abi: escrowAbi,
           functionName: 'finalize',
-          args: [domainIdFromAgg, aggregationId, merklePath, leafCount, index, publicInputs],
+          args: [
+            publicInputsTuple,
+            deadline,
+            signature as `0x${string}`,
+          ],
         });
         await publicClient?.waitForTransactionReceipt({ hash: txHash });
         setConsumptionStage('action_done');

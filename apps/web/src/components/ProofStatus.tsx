@@ -2,7 +2,7 @@ import React from 'react';
 import type { ProofStatus } from '../zk/escrow/schemas';
 
 export type ConsumptionStage =
-  | 'aggregated_ready'
+  | 'proof_ready'
   | 'action_submitting'
   | 'action_done';
 
@@ -27,12 +27,12 @@ const defaultStatusLabel: Record<ProofStatus | 'idle', string> = {
   idle: '未提交',
   pending: '待验证',
   verified: '已验证',
-  aggregated: '已聚合',
+  finalized: '已完成',
 };
 
 const defaultConsumptionLabel: Record<ConsumptionStage | 'idle', string> = {
   idle: '未就绪',
-  aggregated_ready: '可执行',
+  proof_ready: '可执行',
   action_submitting: '执行中',
   action_done: '已完成',
 };
@@ -54,8 +54,8 @@ const statusClass = (status: ProofStatus | 'idle') => {
       return 'status-pending';
     case 'verified':
       return 'status-verified';
-    case 'aggregated':
-      return 'status-aggregated';
+    case 'finalized':
+      return 'status-finalized';
     default:
       return 'status-idle';
   }

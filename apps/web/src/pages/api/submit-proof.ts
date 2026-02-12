@@ -1,8 +1,9 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { rememberSubmittedProof } from '../../zk/escrow/submissions';
 
-const API_VERSION = 'submit-proof-v6-aggregation-with-vkhash';
+const API_VERSION = 'submit-proof-v7-direct';
 
 type KurierSubmitResponse = {
   jobId?: string;
@@ -32,43 +33,34 @@ class KurierHttpError extends Error {
 
 type KurierSubmitPayload = {
   proofType: 'groth16';
+  submissionMode: 'direct';
   chainId: number;
-  vkRegistered: true;
+  vkRegistered: false;
   proofOptions: {
+    curve: 'bn254';
     library: 'snarkjs';
-    curve: 'bn254' | 'bn128';
   };
   proofData: {
-    proof: string;
+    proof: Record<string, unknown>;
     publicSignals: string[];
-    vk: `0x${string}`;
+    vk: Record<string, unknown>;
   };
 };
 
-let cachedVkHashForSubmit: `0x${string}` | null = null;
+let cachedVkForSubmit: Record<string, unknown> | null = null;
 
 const getKurierConfig = () => {
   const apiKey = process.env.KURIER_API_KEY;
-  const apiUrl =
-    process.env.KURIER_API_URL || 'https://testnet.kurier.xyz';
+  const apiUrl = process.env.KURIER_API_URL || 'https://api-testnet.kurier.xyz/api/v1';
   const vkeyPath =
     process.env.KURIER_VKEY_PATH ||
     path.join(process.cwd(), 'public', 'zk', 'escrow', 'vkey.json');
   return { apiKey, apiUrl, vkeyPath };
 };
 
-const normalizeHex32 = (value: unknown): `0x${string}` | null => {
-  if (typeof value !== 'string' || !value.startsWith('0x')) return null;
-  const hex = value.slice(2).toLowerCase();
-  if (!/^[0-9a-f]+$/.test(hex)) return null;
-  if (hex.length > 64) return null;
-  return (`0x${hex.padStart(64, '0')}`) as `0x${string}`;
-};
-
-const getProofOptions = (): { library: 'snarkjs'; curve: 'bn254' | 'bn128' } => {
-  const curveRaw = (process.env.KURIER_PROOF_CURVE || 'bn254').trim().toLowerCase();
-  const curve = curveRaw === 'bn128' ? 'bn128' : 'bn254';
-  return { library: 'snarkjs', curve };
+const normalizeApiBase = (raw: string) => {
+  const trimmed = raw.replace(/\/+$/, '');
+  return trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`;
 };
 
 const kurierFetch = async (url: string, payload?: unknown) => {
@@ -87,50 +79,70 @@ const kurierFetch = async (url: string, payload?: unknown) => {
   return data;
 };
 
-const getVkHashForSubmit = async () => {
-  if (cachedVkHashForSubmit) return cachedVkHashForSubmit;
+const parseJsonObject = (raw: string, label: string): Record<string, unknown> => {
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`${label} must be a JSON object`);
+    }
+    return parsed as Record<string, unknown>;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Invalid JSON';
+    throw new Error(`Invalid ${label}: ${message}`);
+  }
+};
 
-  const fromEnv =
-    normalizeHex32(process.env.KURIER_VK_HASH) ||
-    normalizeHex32(process.env.VK_HASH);
-  if (fromEnv) {
-    cachedVkHashForSubmit = fromEnv;
-    return fromEnv;
+const normalizeProofObject = (proof: unknown): Record<string, unknown> => {
+  if (proof && typeof proof === 'object' && !Array.isArray(proof)) {
+    return proof as Record<string, unknown>;
+  }
+  if (typeof proof === 'string') {
+    return parseJsonObject(proof, 'proof');
+  }
+  throw new Error('proof must be a groth16 proof object or JSON string object');
+};
+
+const getVkForSubmit = async () => {
+  if (cachedVkForSubmit) return cachedVkForSubmit;
+
+  const fromEnv = process.env.KURIER_VKEY_JSON;
+  if (typeof fromEnv === 'string' && fromEnv.trim().length > 0) {
+    const parsed = parseJsonObject(fromEnv.trim(), 'KURIER_VKEY_JSON');
+    cachedVkForSubmit = parsed;
+    return parsed;
   }
 
   const { vkeyPath } = getKurierConfig();
   const raw = await readFile(vkeyPath, 'utf-8');
-  const parsed = JSON.parse(raw) as { vkHash?: string; meta?: { vkHash?: string } };
-  const fromFile = normalizeHex32(parsed.vkHash) || normalizeHex32(parsed.meta?.vkHash);
-  if (!fromFile) {
-    throw new Error(
-      'Missing VK hash. Set KURIER_VK_HASH (or VK_HASH) to the registered vk hash.',
-    );
-  }
-  cachedVkHashForSubmit = fromFile;
-  return fromFile;
+  const parsed = parseJsonObject(raw, `vkey file (${vkeyPath})`);
+  cachedVkForSubmit = parsed;
+  return parsed;
 };
 
 export const buildKurierSubmitPayload = ({
   proof,
   publicInputs,
-  vkHash,
+  vk,
   chainId,
 }: {
-  proof: string;
+  proof: Record<string, unknown>;
   publicInputs: string[];
-  vkHash: `0x${string}`;
+  vk: Record<string, unknown>;
   chainId: number;
 }): KurierSubmitPayload => {
   return {
     proofType: 'groth16',
+    submissionMode: 'direct',
     chainId: Number(chainId),
-    vkRegistered: true,
-    proofOptions: getProofOptions(),
+    vkRegistered: false,
+    proofOptions: {
+      curve: 'bn254',
+      library: 'snarkjs',
+    },
     proofData: {
       proof,
       publicSignals: publicInputs,
-      vk: vkHash,
+      vk,
     },
   };
 };
@@ -213,41 +225,48 @@ export default async function handler(
     res.status(500).json({ error: 'Server missing KURIER_API_KEY', apiVersion: API_VERSION });
     return;
   }
+  let proofObject: Record<string, unknown>;
+  try {
+    proofObject = normalizeProofObject(proof);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Invalid proof';
+    res.status(400).json({ error: message, apiVersion: API_VERSION });
+    return;
+  }
 
   let debugPayloadShape:
     | {
-        submissionMode: 'aggregation';
-        vkRegistered: true;
+        submissionMode: 'direct';
+        vkRegistered: false;
+        hasVk: boolean;
         hasProofOptions: boolean;
-        proofCurve?: 'bn254' | 'bn128';
+        publicSignalsCount: number;
       }
     | undefined;
   try {
-    const submissionMode = 'aggregation' as const;
-    const vkHash = await getVkHashForSubmit();
-    const submitUrl = `${apiUrl}/submit-proof/${apiKey}`;
+    const submissionMode = 'direct' as const;
+    const apiBase = normalizeApiBase(apiUrl);
+    const vk = await getVkForSubmit();
+    const submitUrl = `${apiBase}/submit-proof/${apiKey}`;
     const submitPayload = buildKurierSubmitPayload({
-      proof,
+      proof: proofObject,
       publicInputs,
-      vkHash,
+      vk,
       chainId,
     });
     console.log('[submit-proof] payload-shape', {
       submissionMode,
       vkRegistered: submitPayload.vkRegistered,
-      hasProofOptions: Object.prototype.hasOwnProperty.call(
-        submitPayload,
-        'proofOptions',
-      ),
+      hasVk: Object.keys(submitPayload.proofData.vk).length > 0,
+      hasProofOptions: true,
+      publicSignalsCount: publicInputs.length,
     });
     debugPayloadShape = {
       submissionMode,
       vkRegistered: submitPayload.vkRegistered,
-      hasProofOptions: Object.prototype.hasOwnProperty.call(
-        submitPayload,
-        'proofOptions',
-      ),
-      proofCurve: submitPayload.proofOptions?.curve,
+      hasVk: Object.keys(submitPayload.proofData.vk).length > 0,
+      hasProofOptions: true,
+      publicSignalsCount: publicInputs.length,
     };
     const submitRes = await kurierFetch(submitUrl, submitPayload);
 
@@ -257,6 +276,7 @@ export default async function handler(
       submitRes.proofId ||
       submitRes.data?.proofId ||
       proofId;
+    rememberSubmittedProof(String(jobId), publicInputs as string[]);
 
     res.status(200).json({
       apiVersion: API_VERSION,

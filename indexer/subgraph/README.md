@@ -5,7 +5,7 @@ This subgraph indexes `Deposited` and `Finalized` events from `ZKEscrowRelease`.
 ## 1) Install
 
 ```bash
-cd /Users/jethalo/projects/examples/.worktrees/escrow/indexer/subgraph
+cd /Users/jethalo/projects/zkescrow-direct/indexer/subgraph
 npm install
 ```
 
@@ -13,8 +13,8 @@ npm install
 
 Uses values from:
 
-- `/Users/jethalo/projects/examples/.worktrees/escrow/contracts/.env`
-- `/Users/jethalo/projects/examples/.worktrees/escrow/apps/web/.env.local`
+- `/Users/jethalo/projects/zkescrow-direct/contracts/.env`
+- `/Users/jethalo/projects/zkescrow-direct/apps/web/.env.local`
 - shell env (highest priority)
 
 Required values:
@@ -66,7 +66,7 @@ graph deploy "$SUBGRAPH_SLUG" subgraph.yaml \
 
 Then copy the Studio Query URL and set in:
 
-`/Users/jethalo/projects/examples/.worktrees/escrow/apps/web/.env.local`
+`/Users/jethalo/projects/zkescrow-direct/apps/web/.env.local`
 
 ```env
 INDEXER_STRATEGY=thegraph

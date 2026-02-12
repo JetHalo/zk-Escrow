@@ -3,14 +3,9 @@
     "type": "constructor",
     "inputs": [
       {
-        "name": "zkVerifyAddr",
+        "name": "finalizeAuthority_",
         "type": "address",
         "internalType": "address"
-      },
-      {
-        "name": "vkHash_",
-        "type": "bytes32",
-        "internalType": "bytes32"
       },
       {
         "name": "domain",
@@ -50,6 +45,19 @@
   },
   {
     "type": "function",
+    "name": "FINALIZE_AUTH_DOMAIN",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "ROOT_HISTORY_SIZE",
     "inputs": [],
     "outputs": [
@@ -57,19 +65,6 @@
         "name": "",
         "type": "uint32",
         "internalType": "uint32"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "VERIFIER_VERSION_HASH",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
       }
     ],
     "stateMutability": "view"
@@ -210,38 +205,36 @@
     "name": "finalize",
     "inputs": [
       {
-        "name": "domainId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "aggregationId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "merklePath",
-        "type": "bytes32[]",
-        "internalType": "bytes32[]"
-      },
-      {
-        "name": "leafCount",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "index",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
         "name": "publicInputs",
-        "type": "uint256[]",
-        "internalType": "uint256[]"
+        "type": "uint256[7]",
+        "internalType": "uint256[7]"
+      },
+      {
+        "name": "deadline",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "authorization",
+        "type": "bytes",
+        "internalType": "bytes"
       }
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "finalizeAuthority",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -396,42 +389,16 @@
   },
   {
     "type": "function",
-    "name": "setVkHash",
+    "name": "setFinalizeAuthority",
     "inputs": [
       {
-        "name": "newVkHash",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "setZkVerify",
-    "inputs": [
-      {
-        "name": "zkVerifyAddr",
+        "name": "finalizeAuthority_",
         "type": "address",
         "internalType": "address"
       }
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "vkHash",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "stateMutability": "view"
   },
   {
     "type": "function",
@@ -451,19 +418,6 @@
       }
     ],
     "stateMutability": "pure"
-  },
-  {
-    "type": "function",
-    "name": "zkVerify",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "address",
-        "internalType": "contract IZKVerifyAggregation"
-      }
-    ],
-    "stateMutability": "view"
   },
   {
     "type": "event",
@@ -486,6 +440,19 @@
         "type": "uint256",
         "indexed": false,
         "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "FinalizeAuthorityUpdated",
+    "inputs": [
+      {
+        "name": "finalizeAuthority",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
       }
     ],
     "anonymous": false
@@ -530,32 +497,6 @@
         "type": "uint32",
         "indexed": false,
         "internalType": "uint32"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "VkHashUpdated",
-    "inputs": [
-      {
-        "name": "vkHash",
-        "type": "bytes32",
-        "indexed": false,
-        "internalType": "bytes32"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "ZkVerifyUpdated",
-    "inputs": [
-      {
-        "name": "verifier",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
       }
     ],
     "anonymous": false

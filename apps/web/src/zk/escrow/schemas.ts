@@ -1,4 +1,4 @@
-export type ProofStatus = 'pending' | 'verified' | 'aggregated';
+export type ProofStatus = 'pending' | 'verified' | 'finalized';
 
 export type ProofSubmitRequest = {
   proofId: string;

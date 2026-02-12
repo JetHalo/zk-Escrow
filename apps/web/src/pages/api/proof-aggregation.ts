@@ -27,11 +27,9 @@ type AggregationFields = {
 
 const getKurierConfig = () => {
   const apiKey = process.env.KURIER_API_KEY;
-  const apiUrl = process.env.KURIER_API_URL || 'https://testnet.kurier.xyz';
+  const apiUrl = process.env.KURIER_API_URL || 'https://api-testnet.kurier.xyz/api/v1';
   return { apiKey, apiUrl };
 };
-
-const normalizeStatus = normalizeKurierStatus;
 
 const normalizeNumber = (v: unknown): string | null => {
   if (typeof v === 'bigint') return v.toString();
@@ -183,6 +181,9 @@ export default async function handler(
   }
 
   try {
+    const apiBase = apiUrl.replace(/\/+$/, '').endsWith('/api/v1')
+      ? apiUrl.replace(/\/+$/, '')
+      : `${apiUrl.replace(/\/+$/, '')}/api/v1`;
     const fetchStatus = async (url: string) => {
       const response = await fetch(url, {
         method: 'GET',
@@ -192,16 +193,16 @@ export default async function handler(
       return { response, data };
     };
 
-    const byKey = await fetchStatus(`${apiUrl}/job-status/${apiKey}/${proofId}`);
+    const byKey = await fetchStatus(`${apiBase}/job-status/${apiKey}/${proofId}`);
     let byPublic: { response: Response; data: KurierStatusResponse } | null = null;
 
     if (byKey.response.status === 404) {
-      byPublic = await fetchStatus(`${apiUrl}/job-status/${proofId}`);
+      byPublic = await fetchStatus(`${apiBase}/job-status/${proofId}`);
     } else {
       // Some Kurier deployments return a reduced schema on the keyed route.
       // Query public route as secondary source and prefer whichever contains
       // aggregation tuple fields.
-      const pubTry = await fetchStatus(`${apiUrl}/job-status/${proofId}`);
+      const pubTry = await fetchStatus(`${apiBase}/job-status/${proofId}`);
       if (pubTry.response.ok) byPublic = pubTry;
     }
 
@@ -225,10 +226,10 @@ export default async function handler(
       data.data?.jobStatus;
 
     const statusRaw = pickStatusRaw(byKey.data);
-
-    const status = normalizeStatus(statusRaw);
-    if (status !== 'aggregated') {
-      res.status(409).json({ error: `Kurier not aggregated: ${status}` });
+    const statusText = typeof statusRaw === 'string' ? statusRaw.toLowerCase() : '';
+    if (!statusText.includes('aggregat') && !statusText.includes('final')) {
+      const normalized = normalizeKurierStatus(statusRaw);
+      res.status(409).json({ error: `Kurier not aggregated: ${normalized}` });
       return;
     }
 

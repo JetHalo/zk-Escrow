@@ -4,32 +4,6 @@ pragma solidity ^0.8.20;
 import {ZKEscrowRelease} from "../src/ZKEscrowRelease.sol";
 import {IHasher} from "../src/MerkleTreeWithHistory.sol";
 
-interface IZKVerifyAggregation {
-    function verifyProofAggregation(
-        uint256 domainId,
-        uint256 aggregationId,
-        bytes32 leaf,
-        bytes32[] calldata merklePath,
-        uint256 leafCount,
-        uint256 index
-    ) external view returns (bool);
-}
-
-contract MockZKVerify is IZKVerifyAggregation {
-    bool public result = true;
-    function setResult(bool v) external { result = v; }
-    function verifyProofAggregation(
-        uint256,
-        uint256,
-        bytes32,
-        bytes32[] calldata,
-        uint256,
-        uint256
-    ) external view returns (bool) {
-        return result;
-    }
-}
-
 contract MockHasher {
     uint256 public constant FIELD_SIZE =
         21888242871839275222246405745257275088548364400416034343698204186575808495617;
@@ -45,21 +19,17 @@ contract MockHasher {
 
 contract ZKEscrowReleaseTest {
     ZKEscrowRelease escrow;
-    MockZKVerify zkVerify;
     MockHasher hasher;
     address recipient = address(0xBEEF);
+    address finalizeAuthority = address(0xA11CE);
 
     uint256 constant DOMAIN = 111;
     uint256 constant APP_ID = 222;
     uint256 constant CHAIN_ID = 31337;
-    bytes32 constant VK_HASH = bytes32(uint256(123));
-
     function setUp() public {
-        zkVerify = new MockZKVerify();
         hasher = new MockHasher();
         escrow = new ZKEscrowRelease(
-            address(zkVerify),
-            VK_HASH,
+            finalizeAuthority,
             DOMAIN,
             APP_ID,
             CHAIN_ID,
@@ -67,8 +37,8 @@ contract ZKEscrowReleaseTest {
         );
     }
 
-    function _publicInputs(bytes32 merkleRoot, bytes32 nullifierHash, bytes32 commitment) internal pure returns (uint256[] memory) {
-        uint256[] memory inputs = new uint256[](7);
+    function _publicInputs(bytes32 merkleRoot, bytes32 nullifierHash, bytes32 commitment) internal pure returns (uint256[7] memory) {
+        uint256[7] memory inputs;
         inputs[0] = uint256(merkleRoot);
         inputs[1] = uint256(nullifierHash);
         inputs[2] = uint256(commitment);
@@ -80,7 +50,7 @@ contract ZKEscrowReleaseTest {
     }
 
     function testDepositLocksRecipient() public {
-        bytes32 commitment = keccak256("c1");
+        bytes32 commitment = bytes32(uint256(101));
         escrow.deposit{value: 1 ether}(commitment, recipient);
 
         (address storedRecipient, uint256 amount, bool spent) = escrow.deposits(commitment);
@@ -90,31 +60,29 @@ contract ZKEscrowReleaseTest {
     }
 
     function testFinalizeReleasesAndMarksNullifier() public {
-        bytes32 commitment = keccak256("c2");
-        bytes32 nullifierHash = keccak256("n2");
+        bytes32 commitment = bytes32(uint256(102));
+        bytes32 nullifierHash = bytes32(uint256(202));
         uint256 beforeBal = recipient.balance;
 
         escrow.deposit{value: 1 ether}(commitment, recipient);
         bytes32 merkleRoot = escrow.getLastRoot();
-        uint256[] memory publicInputs = _publicInputs(merkleRoot, nullifierHash, commitment);
-        bytes32[] memory path = new bytes32[](0);
-        escrow.finalize(DOMAIN, 1, path, 1, 0, publicInputs);
+        uint256[7] memory publicInputs = _publicInputs(merkleRoot, nullifierHash, commitment);
+        escrow.finalize(publicInputs, block.timestamp + 1 hours, hex"");
 
         require(escrow.nullifierUsed(nullifierHash) == true, "nullifier not marked");
         require(recipient.balance == beforeBal + 1 ether, "recipient not paid");
     }
 
     function testReplayReverts() public {
-        bytes32 commitment = keccak256("c3");
-        bytes32 nullifierHash = keccak256("n3");
+        bytes32 commitment = bytes32(uint256(103));
+        bytes32 nullifierHash = bytes32(uint256(203));
         escrow.deposit{value: 1 ether}(commitment, recipient);
         bytes32 merkleRoot = escrow.getLastRoot();
-        uint256[] memory publicInputs = _publicInputs(merkleRoot, nullifierHash, commitment);
-        bytes32[] memory path = new bytes32[](0);
-        escrow.finalize(DOMAIN, 1, path, 1, 0, publicInputs);
+        uint256[7] memory publicInputs = _publicInputs(merkleRoot, nullifierHash, commitment);
+        escrow.finalize(publicInputs, block.timestamp + 1 hours, hex"");
 
         bool reverted = false;
-        try escrow.finalize(DOMAIN, 1, path, 1, 0, publicInputs) {
+        try escrow.finalize(publicInputs, block.timestamp + 1 hours, hex"") {
             reverted = false;
         } catch {
             reverted = true;
@@ -122,36 +90,33 @@ contract ZKEscrowReleaseTest {
         require(reverted, "replay should revert");
     }
 
-    function testFinalizeRevertsIfVerifierFails() public {
-        bytes32 commitment = keccak256("c4");
-        bytes32 nullifierHash = keccak256("n4");
+    function testFinalizeRevertsOnExpiredAuthorization() public {
+        bytes32 commitment = bytes32(uint256(104));
+        bytes32 nullifierHash = bytes32(uint256(204));
         escrow.deposit{value: 1 ether}(commitment, recipient);
         bytes32 merkleRoot = escrow.getLastRoot();
-        zkVerify.setResult(false);
-        uint256[] memory publicInputs = _publicInputs(merkleRoot, nullifierHash, commitment);
-        bytes32[] memory path = new bytes32[](0);
+        uint256[7] memory publicInputs = _publicInputs(merkleRoot, nullifierHash, commitment);
 
         bool reverted = false;
-        try escrow.finalize(DOMAIN, 1, path, 1, 0, publicInputs) {
+        try escrow.finalize(publicInputs, 0, hex"") {
             reverted = false;
         } catch {
             reverted = true;
         }
-        require(reverted, "expected revert when verifier fails");
+        require(reverted, "expected revert when authorization expires");
     }
 
     function testFinalizeRevertsOnInputMismatch() public {
-        bytes32 commitment = keccak256("c5");
-        bytes32 nullifierHash = keccak256("n5");
+        bytes32 commitment = bytes32(uint256(105));
+        bytes32 nullifierHash = bytes32(uint256(205));
         escrow.deposit{value: 1 ether}(commitment, recipient);
         bytes32 merkleRoot = escrow.getLastRoot();
 
-        uint256[] memory publicInputs = _publicInputs(merkleRoot, nullifierHash, commitment);
-        publicInputs[2] = uint256(keccak256("other")); // commitment mismatch
-        bytes32[] memory path = new bytes32[](0);
+        uint256[7] memory publicInputs = _publicInputs(merkleRoot, nullifierHash, commitment);
+        publicInputs[2] = uint256(bytes32(uint256(999))); // commitment mismatch
 
         bool reverted = false;
-        try escrow.finalize(DOMAIN, 1, path, 1, 0, publicInputs) {
+        try escrow.finalize(publicInputs, block.timestamp + 1 hours, hex"") {
             reverted = false;
         } catch {
             reverted = true;

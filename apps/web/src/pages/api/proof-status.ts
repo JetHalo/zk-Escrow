@@ -5,24 +5,30 @@ type KurierStatusResponse = {
   status?: string;
   state?: string;
   jobStatus?: string;
+  proofStatus?: string;
   updatedAt?: string;
-  statement?: string;
-  aggregationDetails?: Record<string, unknown>;
+  txHash?: string;
+  blockHash?: string;
   data?: {
     status?: string;
     state?: string;
     jobStatus?: string;
+    proofStatus?: string;
     updatedAt?: string;
-    statement?: string;
-    aggregationDetails?: Record<string, unknown>;
+    txHash?: string;
+    blockHash?: string;
   };
 };
 
 const getKurierConfig = () => {
   const apiKey = process.env.KURIER_API_KEY;
-  const apiUrl =
-    process.env.KURIER_API_URL || 'https://testnet.kurier.xyz';
+  const apiUrl = process.env.KURIER_API_URL || 'https://api-testnet.kurier.xyz/api/v1';
   return { apiKey, apiUrl };
+};
+
+const normalizeApiBase = (raw: string) => {
+  const trimmed = raw.replace(/\/+$/, '');
+  return trimmed.endsWith('/api/v1') ? trimmed : `${trimmed}/api/v1`;
 };
 
 export default async function handler(
@@ -47,6 +53,7 @@ export default async function handler(
   }
 
   try {
+    const apiBase = normalizeApiBase(apiUrl);
     const fetchStatus = async (url: string) => {
       const response = await fetch(url, {
         method: 'GET',
@@ -56,9 +63,9 @@ export default async function handler(
       return { response, data };
     };
 
-    let result = await fetchStatus(`${apiUrl}/job-status/${apiKey}/${proofId}`);
+    let result = await fetchStatus(`${apiBase}/job-status/${apiKey}/${proofId}`);
     if (!result.response.ok && result.response.status === 404) {
-      result = await fetchStatus(`${apiUrl}/job-status/${proofId}`);
+      result = await fetchStatus(`${apiBase}/job-status/${proofId}`);
     }
     if (!result.response.ok) {
       res
@@ -71,24 +78,24 @@ export default async function handler(
       result.data.status ||
       result.data.state ||
       result.data.jobStatus ||
+      result.data.proofStatus ||
       result.data.data?.status ||
       result.data.data?.state ||
-      result.data.data?.jobStatus;
+      result.data.data?.jobStatus ||
+      result.data.data?.proofStatus;
 
     const updatedAt =
       result.data.updatedAt || result.data.data?.updatedAt || new Date().toISOString();
-    const statement =
-      result.data.statement || result.data.data?.statement || undefined;
-    const aggregationDetails =
-      result.data.aggregationDetails || result.data.data?.aggregationDetails || undefined;
+    const txHash = result.data.txHash || result.data.data?.txHash || undefined;
+    const blockHash = result.data.blockHash || result.data.data?.blockHash || undefined;
 
     res.status(200).json({
       proofId,
       status: normalizeKurierStatus(statusRaw),
       rawStatus: statusRaw ?? 'unknown',
       updatedAt,
-      statement,
-      aggregationDetails,
+      txHash,
+      blockHash,
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Kurier status failed';

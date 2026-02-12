@@ -1,4 +1,4 @@
-export type NormalizedKurierStatus = 'pending' | 'verified' | 'aggregated';
+export type NormalizedKurierStatus = 'pending' | 'verified' | 'finalized';
 export type KurierPollingConfig = {
   attempts: number;
   intervalMs: number;
@@ -10,8 +10,10 @@ export const normalizeKurierStatus = (raw?: string): NormalizedKurierStatus => {
   if (value.includes('pending') || value.includes('queue') || value.includes('submit')) {
     return 'pending';
   }
-  if (value.includes('aggregat') || value.includes('final')) return 'aggregated';
-  if (value.includes('verify') || value.includes('verified')) return 'verified';
+  if (value.includes('final')) return 'finalized';
+  if (value.includes('aggregat') || value.includes('verify') || value.includes('includ')) {
+    return 'verified';
+  }
   return 'pending';
 };
 

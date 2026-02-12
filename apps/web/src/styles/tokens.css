@@ -12,6 +12,7 @@
   --pending: #f9c74f;
   --verified: #7cfbf1;
   --aggregated: #8cff6a;
+  --finalized: #8cff6a;
 
   --glass: rgba(9, 18, 14, 0.55);
   --glass-strong: rgba(9, 18, 14, 0.7);
@@ -372,6 +373,10 @@ textarea:focus {
 
 .status-aggregated {
   color: var(--aggregated);
+}
+
+.status-finalized {
+  color: var(--finalized);
 }
 
 .badge {
